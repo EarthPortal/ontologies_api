@@ -26,7 +26,7 @@ class TestProjectsController < TestCase
       "updated":{ "type":"string", "format":"datetime", "required": true },
       "homePage":{ "type":"string", "format":"uri", "required": true },
       "description":{ "type":"string", "required": true },
-      "type":{ "type":"string", "required": true },
+      "projectType":{ "type":"string", "required": true },
       "source":{ "type":"string", "required": true },
       "ontologyUsed":{ "type":"array", "items":{ "type":"string" } }
     }
@@ -59,10 +59,10 @@ class TestProjectsController < TestCase
     @p.acronym = "TP"
     @p.homePage = RDF::IRI.new("http://www.example.org")
     @p.description = "A test project"
-    @p.type = "FundedProject"
+    @p.projectType = "FundedProject"
     @p.source = LinkedData::Models::Project.project_sources.first
-    @p.ontologyUsed = [@ont]
     @p.keywords = ["test"]
+    @p.ontologyUsed = [@ont]
     @p.save
     
     @projectParams = {
@@ -71,10 +71,10 @@ class TestProjectsController < TestCase
         description: @p.description,
         homePage: @p.homePage.to_s,
         creator: @p.creator.map {|u| u.username},
-        type: @p.type,
+        projectType: @p.projectType,
         source: @p.source,
-        ontologyUsed: [@p.ontologyUsed.first.acronym],
-        keywords: @p.keywords
+        keywords: @p.keywords,
+        ontologyUsed: [@p.ontologyUsed.first.acronym]
     }
   end
 
@@ -146,10 +146,10 @@ class TestProjectsController < TestCase
       creator: [u1.username, u2.username], 
       description: 'Description of TSTPRJ', 
       homePage: "http://example.org",
-      type: "FundedProject",
+      projectType: "FundedProject",
       source: LinkedData::Models::Project.project_sources.first,
-      ontologyUsed: [@ont.acronym],
-      keywords: ["test"]
+      keywords: ["test"],
+      ontologyUsed: [@ont.acronym]
     }
     
     put "/projects/#{params[:acronym]}", MultiJson.dump(params), "CONTENT_TYPE" => "application/json"
@@ -171,7 +171,7 @@ class TestProjectsController < TestCase
     assert_equal 2, project.creator.length, "Expected 2 creators, got #{project.creator.length}"
     
     get "/projects/#{params[:acronym]}?include=creator"
-    assert last_response.ok?
+    assert last_response.ok?, last_response.body
     body = MultiJson.load(last_response.body)
     
     assert body.key?('creator'), "Creator field is missing in response even with explicit include"
