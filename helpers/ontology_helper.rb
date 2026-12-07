@@ -1,5 +1,6 @@
 require 'sinatra/base'
 require 'json'
+require 'fileutils'
 
 module Sinatra
   module Helpers
@@ -26,6 +27,8 @@ module Sinatra
 
         # Get file info
         filename, tmpfile = add_file_to_submission(ont, ont_submission)
+        # The file copied just now for this new version (nil when no file was sent): removed if the version is refused
+        copied_file = tmpfile ? ont_submission.uploadFilePath : nil
         # if no actual file was uploaded, we remove the file parameters
         if filename.nil? && tmpfile.nil?
           params.delete("uploadFilePath")
@@ -34,7 +37,10 @@ module Sinatra
         
         # Add new format if it doesn't exist
         if ont_submission.hasOntologyLanguage.nil?
-          error 422, "You must specify the ontology format using the `hasOntologyLanguage` parameter" if params["hasOntologyLanguage"].nil? || params["hasOntologyLanguage"].empty?
+          if params["hasOntologyLanguage"].nil? || params["hasOntologyLanguage"].empty?
+            remove_copied_file(copied_file)
+            error 422, "You must specify the ontology format using the `hasOntologyLanguage` parameter"
+          end
           ont_submission.hasOntologyLanguage = OntologyFormat.find(params["hasOntologyLanguage"]).first
         end
 
@@ -54,10 +60,22 @@ module Sinatra
           cron = NcboCron::Models::OntologySubmissionParser.new
           cron.queue_submission(ont_submission, {all: true, params: params})
         else
+          remove_copied_file(copied_file)
           error 400, ont_submission.errors
         end
 
         ont_submission
+      end
+
+      ##
+      # Remove the file copied by add_file_to_submission for a new version that is refused, and its folder when it
+      # becomes empty: a refused request leaves nothing on the server
+      def remove_copied_file(file_path)
+        return if file_path.nil?
+
+        FileUtils.rm_f(file_path)
+        folder = File.dirname(file_path)
+        Dir.rmdir(folder) if Dir.exist?(folder) && Dir.empty?(folder)
       end
 
 
