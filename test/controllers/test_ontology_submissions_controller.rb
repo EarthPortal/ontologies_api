@@ -1,3 +1,4 @@
+require 'tmpdir'
 require_relative '../test_case'
 
 class TestOntologySubmissionsController < TestCase
@@ -306,6 +307,81 @@ class TestOntologySubmissionsController < TestCase
       del.delete if del
     end
   end
+
+  def test_create_new_submission_only_by_ontology_administrators
+    blocked_user = User.new(username: 'blocked', email: 'test6@example.org', password: '12345')
+    blocked_user.save
+    @@user.bring(:apikey) if @@user.bring?(:apikey)
+
+    begin
+      LinkedData.settings.enable_security = true
+
+      post "/ontologies/#{@@acronym}/submissions?apikey=#{blocked_user.apikey}", new_file_params
+      assert_equal(403, last_response.status, 'A user who does not administer the ontology added a version to it')
+      assert_empty OntologySubmission.where(ontology: { acronym: @@acronym }).to_a
+      refute File.exist?(File.join(LinkedData.settings.repository_folder, @@acronym, '1')),
+             'The file of a version refused to a user who does not administer the ontology was copied'
+
+      post "/ontologies/#{@@acronym}/submissions?apikey=#{@@user.apikey}", new_file_params
+      assert_equal(201, last_response.status, get_errors(last_response))
+    ensure
+      LinkedData.settings.enable_security = false
+      del = User.find('blocked').first
+      del.delete if del
+    end
+  end
+
+  def test_patch_submission_file_only_by_ontology_administrators
+    _, created_ont_acronyms, onts = create_ontologies_and_submissions(ont_count: 1, submission_count: 1, process_submission: false)
+    acronym = created_ont_acronyms.first
+    ont = onts.first
+    ont.bring(submissions: [:submissionId, :uploadFilePath])
+    sub = ont.submissions.first
+    stored_file = sub.uploadFilePath
+    stored_content = File.read(stored_file)
+    ont_administrator = ont.administeredBy.first
+    ont_administrator.bring(:apikey) if ont_administrator.bring?(:apikey)
+    blocked_user = User.new(username: 'blocked', email: 'test7@example.org', password: '12345')
+    blocked_user.save
+
+    # Another ontology file with the same name as the stored file: its copy would replace the stored file
+    other_file = File.join(Dir.mktmpdir, File.basename(stored_file))
+    FileUtils.cp(@@test_file.sub('BRO_v3.1.owl', 'BRO_v3.2.owl'), other_file)
+    refute_equal stored_content, File.read(other_file)
+
+    begin
+      LinkedData.settings.enable_security = true
+
+      patch "/ontologies/#{acronym}/submissions/#{sub.submissionId}?apikey=#{blocked_user.apikey}",
+            'file' => Rack::Test::UploadedFile.new(other_file, '')
+      assert_equal(403, last_response.status, 'A user who does not administer the ontology sent a file for it')
+      assert_equal stored_content, File.read(stored_file), 'The stored file was replaced by a refused file'
+
+      patch "/ontologies/#{acronym}/latest_submission?apikey=#{blocked_user.apikey}",
+            'file' => Rack::Test::UploadedFile.new(other_file, '')
+      assert_equal(403, last_response.status, 'A user who does not administer the ontology sent a file for it')
+      assert_equal stored_content, File.read(stored_file), 'The stored file was replaced by a refused file'
+
+      patch "/ontologies/#{acronym}/submissions/#{sub.submissionId}?apikey=#{ont_administrator.apikey}",
+            'file' => Rack::Test::UploadedFile.new(other_file, '')
+      assert_equal(204, last_response.status, get_errors(last_response))
+      assert_equal File.read(other_file), File.read(stored_file), 'The administrator of the ontology could not send a file'
+    ensure
+      LinkedData.settings.enable_security = false
+      FileUtils.rm_rf(File.dirname(other_file))
+      del = User.find('blocked').first
+      del.delete if del
+    end
+  end
+
+  def test_refused_new_submission_leaves_no_file
+    # Required fields missing: the version is refused after the copy of its file
+    post "/ontologies/#{@@acronym}/submissions", new_file_params.except(:contact, :description)
+    assert_equal(400, last_response.status, get_errors(last_response))
+    refute File.exist?(File.join(LinkedData.settings.repository_folder, @@acronym, '1')),
+           'The file of a refused version stayed on the server'
+  end
+
   def test_submissions_pagination
     create_ontologies_and_submissions(ont_count: 2, submission_count: 2)
 
@@ -571,5 +647,10 @@ class TestOntologySubmissionsController < TestCase
   private
   def submission_keys(sub)
     sub.to_hash.keys - %w[@id @type id]
+  end
+
+  # The parameters of a new version with a new upload of the test file (an upload is read once)
+  def new_file_params
+    @@file_params.merge('file' => Rack::Test::UploadedFile.new(@@test_file, ''))
   end
 end
