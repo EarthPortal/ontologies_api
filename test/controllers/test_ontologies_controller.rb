@@ -112,6 +112,38 @@ class TestOntologiesController < TestCase
     assert last_response.status == 201
   end
 
+  def test_creator_stays_ontology_administrator
+    self.class._delete_onts
+    creator = User.new(username: 'creator', email: 'creator@example.org', password: '12345')
+    creator.save
+    portal_admin = User.new(username: 'portaladmin', email: 'portaladmin@example.org', password: '12345')
+    portal_admin.save
+    self.class.make_admin(portal_admin)
+    other_acronym = "#{@@acronym}2"
+
+    begin
+      LinkedData.settings.enable_security = true
+
+      # A user who is not a portal administrator stays an administrator of the ontology they create
+      post "/ontologies?apikey=#{creator.apikey}", @@file_params.merge(acronym: @@acronym)
+      assert_equal(201, last_response.status, get_errors(last_response))
+      assert_equal %w[creator tim], administrator_usernames(@@acronym)
+
+      # A portal administrator can create an ontology administered by other users only
+      post "/ontologies?apikey=#{portal_admin.apikey}", @@file_params.merge(acronym: other_acronym, name: "#{@@name} 2")
+      assert_equal(201, last_response.status, get_errors(last_response))
+      assert_equal %w[tim], administrator_usernames(other_acronym)
+    ensure
+      LinkedData.settings.enable_security = false
+      ont = Ontology.find(other_acronym).first
+      ont.delete if ont
+      %w[creator portaladmin].each do |username|
+        user = User.find(username).first
+        user.delete if user
+      end
+    end
+  end
+
   def test_create_new_ontology_same_acronym
     put "/ontologies/#{@@acronym}", :name => @@name
     assert last_response.status == 409
@@ -402,6 +434,12 @@ class TestOntologiesController < TestCase
   end
 
   private
+
+  # The usernames of the administrators of an ontology, sorted
+  def administrator_usernames(acronym)
+    ont = Ontology.find(acronym).include(:administeredBy).first
+    ont.administeredBy.map { |user| user.id.to_s.split('/').last }.sort
+  end
 
   def start_server
     ont_path = File.expand_path("../../data/ontology_files/BRO_v3.2.owl", __FILE__)
