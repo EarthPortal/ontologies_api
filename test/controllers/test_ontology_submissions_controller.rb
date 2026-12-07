@@ -309,9 +309,10 @@ class TestOntologySubmissionsController < TestCase
   end
 
   def test_create_new_submission_only_by_ontology_administrators
+    # setup deletes the user tim, the administrator of the test ontology: create it again to use its key
+    ont_administrator = self.class._create_user
     blocked_user = User.new(username: 'blocked', email: 'test6@example.org', password: '12345')
     blocked_user.save
-    @@user.bring(:apikey) if @@user.bring?(:apikey)
 
     begin
       LinkedData.settings.enable_security = true
@@ -322,7 +323,7 @@ class TestOntologySubmissionsController < TestCase
       refute File.exist?(File.join(LinkedData.settings.repository_folder, @@acronym, '1')),
              'The file of a version refused to a user who does not administer the ontology was copied'
 
-      post "/ontologies/#{@@acronym}/submissions?apikey=#{@@user.apikey}", new_file_params
+      post "/ontologies/#{@@acronym}/submissions?apikey=#{ont_administrator.apikey}", new_file_params
       assert_equal(201, last_response.status, get_errors(last_response))
     ensure
       LinkedData.settings.enable_security = false
@@ -336,6 +337,7 @@ class TestOntologySubmissionsController < TestCase
     acronym = created_ont_acronyms.first
     ont = onts.first
     ont.bring(submissions: [:submissionId, :uploadFilePath])
+    ont.bring(:administeredBy)
     sub = ont.submissions.first
     stored_file = sub.uploadFilePath
     stored_content = File.read(stored_file)
