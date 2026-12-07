@@ -12,6 +12,11 @@ module Sinatra
       def create_submission(ont)
         params = @params
 
+        # Only the administrators of the ontology and the portal administrators can add a version to it.
+        # Checked first, before anything is created or copied: the models do not check the save of a new object.
+        ont.bring(:administeredBy) if ont.bring?(:administeredBy)
+        check_write_access(ont)
+
         submission_id = ont.next_submission_id
 
         # Create OntologySubmission
