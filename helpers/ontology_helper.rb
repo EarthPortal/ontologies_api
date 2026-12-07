@@ -66,6 +66,10 @@ module Sinatra
       def add_file_to_submission(ont, submission)
         filename, tmpfile = file_from_request
         if tmpfile
+          # Only the administrators of the ontology and the portal administrators can send a file for it.
+          # Checked before the copy: the copy replaces the stored file even when the save is refused later.
+          ont.bring(:administeredBy) if ont.bring?(:administeredBy)
+          check_write_access(ont)
           if filename.nil?
             error 400, "Failure to resolve ontology filename from upload file."
           end
