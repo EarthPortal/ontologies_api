@@ -189,6 +189,10 @@ class OntologiesController < ApplicationController
         error 409, error_msg
       end
 
+      # The person who creates the ontology stays one of its administrators: only the administrators can add
+      # its versions, the first one included (OntologyHelper#create_submission)
+      add_creator_to_administrators(ont)
+
       # ontology name must be unique
       ont_names = Ontology.where.include(:name).to_a.map {|o| o.name }
       if ont_names.include?(ont.name)
@@ -209,6 +213,21 @@ class OntologiesController < ApplicationController
       end
 
       reply 201, ont
+    end
+
+    # Adds the current user to the administrators of a new ontology, unless they are a portal administrator
+    # (a portal administrator can create an ontology for its authors). Only when the security is enabled:
+    # the rights are not checked otherwise.
+    def add_creator_to_administrators(ont)
+      return unless LinkedData.settings.enable_security
+
+      user = env["REMOTE_USER"]
+      return if user.nil? || user.admin?
+
+      administrators = Array(ont.administeredBy)
+      return if administrators.any? { |administrator| administrator.id.to_s == user.id.to_s }
+
+      ont.administeredBy = administrators + [user]
     end
 
     namespace "/:acronym/admin" do
