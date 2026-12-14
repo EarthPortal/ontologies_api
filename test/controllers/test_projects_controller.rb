@@ -26,7 +26,7 @@ class TestProjectsController < TestCase
       "updated":{ "type":"string", "format":"datetime", "required": true },
       "homePage":{ "type":"string", "format":"uri", "required": true },
       "description":{ "type":"string", "required": true },
-      "type":{ "type":"string", "required": true },
+      "projectType":{ "type":"string", "required": true },
       "source":{ "type":"string", "required": true },
       "ontologyUsed":{ "type":"array", "items":{ "type":"string" } }
     }
@@ -59,10 +59,10 @@ class TestProjectsController < TestCase
     @p.acronym = "TP"
     @p.homePage = RDF::IRI.new("http://www.example.org")
     @p.description = "A test project"
-    @p.type = "FundedProject"
+    @p.projectType = "FundedProject"
     @p.source = LinkedData::Models::Project.project_sources.first
-    @p.ontologyUsed = [@ont]
     @p.keywords = ["test"]
+    @p.ontologyUsed = [@ont]
     @p.save
     
     @projectParams = {
@@ -71,10 +71,10 @@ class TestProjectsController < TestCase
         description: @p.description,
         homePage: @p.homePage.to_s,
         creator: @p.creator.map {|u| u.username},
-        type: @p.type,
+        projectType: @p.projectType,
         source: @p.source,
-        ontologyUsed: [@p.ontologyUsed.first.acronym],
-        keywords: @p.keywords
+        keywords: @p.keywords,
+        ontologyUsed: [@p.ontologyUsed.first.acronym]
     }
   end
 
@@ -146,10 +146,10 @@ class TestProjectsController < TestCase
       creator: [u1.username, u2.username], 
       description: 'Description of TSTPRJ', 
       homePage: "http://example.org",
-      type: "FundedProject",
+      projectType: "FundedProject",
       source: LinkedData::Models::Project.project_sources.first,
-      ontologyUsed: [@ont.acronym],
-      keywords: ["test"]
+      keywords: ["test"],
+      ontologyUsed: [@ont.acronym]
     }
     
     put "/projects/#{params[:acronym]}", MultiJson.dump(params), "CONTENT_TYPE" => "application/json"
@@ -171,7 +171,7 @@ class TestProjectsController < TestCase
     assert_equal 2, project.creator.length, "Expected 2 creators, got #{project.creator.length}"
     
     get "/projects/#{params[:acronym]}?include=creator"
-    assert last_response.ok?
+    assert last_response.ok?, last_response.body
     body = MultiJson.load(last_response.body)
     
     assert body.key?('creator'), "Creator field is missing in response even with explicit include"
@@ -226,6 +226,56 @@ class TestProjectsController < TestCase
   def test_project_delete
     _project_delete(@p.acronym)
     _project_get_failure(@p.acronym)
+  end
+
+  def test_project_update_refreshes_updated
+    updated = LinkedData::Models::Project.find(@p.acronym).include(:updated).first.updated
+    sleep 1
+    patch "/projects/#{@p.acronym}", MultiJson.dump(description: "New description"), "CONTENT_TYPE" => "application/json"
+    _response_status(204, last_response)
+    assert LinkedData::Models::Project.find(@p.acronym).include(:updated).first.updated > updated
+  end
+
+  def test_ontology_admin_can_link_ontology_to_project
+    ont_admin = LinkedData::Models::User.new(username: "ont_admin", email: "ont_admin@example.org", password: "password").save
+    stranger = LinkedData::Models::User.new(username: "stranger", email: "stranger@example.org", password: "password").save
+    other_ont = LinkedData::Models::Ontology.new(acronym: "TST2", name: "TEST ONTOLOGY 2", administeredBy: [ont_admin]).save
+    ont_admin.bring(:apikey)
+    stranger.bring(:apikey)
+
+    self.class.enable_security
+    # the project is owned by @user, not by the ontology administrator
+    put "/ontologies/#{other_ont.acronym}/projects/#{@p.acronym}?apikey=#{stranger.apikey}"
+    _response_status(403, last_response)
+
+    put "/ontologies/#{other_ont.acronym}/projects/#{@p.acronym}?apikey=#{ont_admin.apikey}"
+    _response_status(204, last_response)
+    assert_equal [@ont.id, other_ont.id].sort, _project_ontologies(@p.acronym).sort
+
+    put "/ontologies/#{other_ont.acronym}/projects/UNKNOWN?apikey=#{ont_admin.apikey}"
+    _response_status(404, last_response)
+
+    delete "/ontologies/#{other_ont.acronym}/projects/#{@p.acronym}?apikey=#{ont_admin.apikey}"
+    _response_status(204, last_response)
+    assert_equal [@ont.id], _project_ontologies(@p.acronym)
+  ensure
+    self.class.reset_security
+  end
+
+  def test_project_keeps_at_least_one_ontology
+    delete "/ontologies/#{@ont.acronym}/projects/#{@p.acronym}"
+    _response_status(422, last_response)
+    assert_equal [@ont.id], _project_ontologies(@p.acronym)
+  end
+
+  def test_ontology_deletion_blocked_by_project
+    delete "/ontologies/#{@ont.acronym}"
+    _response_status(409, last_response)
+    assert LinkedData::Models::Ontology.find(@ont.acronym).first
+  end
+
+  def _project_ontologies(acronym)
+    LinkedData::Models::Project.find(acronym).include(:ontologyUsed).first.ontologyUsed.map(&:id)
   end
 
   def _response_status(status, response)
