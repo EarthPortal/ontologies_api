@@ -1,6 +1,6 @@
 GIT
   remote: https://github.com/earthportal/ontologies_linked_data.git
-  revision: 8e1623187331b9bd2583c5166d9df7f4bfc6e0a7
+  revision: 2921214f5801906ec8afe9fa184ee4eaa589705a
   branch: development
   specs:
     ontologies_linked_data (0.0.1)
