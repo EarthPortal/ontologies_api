@@ -1,5 +1,6 @@
 require 'sinatra/base'
 require 'json'
+require 'fileutils'
 
 module Sinatra
   module Helpers
@@ -12,6 +13,9 @@ module Sinatra
       def create_submission(ont)
         params = @params
 
+        ont.bring(:administeredBy) if ont.bring?(:administeredBy)
+        check_write_access(ont)
+
         submission_id = ont.next_submission_id
 
         # Create OntologySubmission
@@ -21,7 +25,7 @@ module Sinatra
 
         # Get file info
         filename, tmpfile = add_file_to_submission(ont, ont_submission)
-        # if no actual file was uploaded, we remove the file parameters
+        copied_file = tmpfile ? ont_submission.uploadFilePath : nil
         if filename.nil? && tmpfile.nil?
           params.delete("uploadFilePath")
           params.delete("diffFilePath")
@@ -29,7 +33,10 @@ module Sinatra
         
         # Add new format if it doesn't exist
         if ont_submission.hasOntologyLanguage.nil?
-          error 422, "You must specify the ontology format using the `hasOntologyLanguage` parameter" if params["hasOntologyLanguage"].nil? || params["hasOntologyLanguage"].empty?
+          if params["hasOntologyLanguage"].nil? || params["hasOntologyLanguage"].empty?
+            remove_copied_file(copied_file)
+            error 422, "You must specify the ontology format using the `hasOntologyLanguage` parameter"
+          end
           ont_submission.hasOntologyLanguage = OntologyFormat.find(params["hasOntologyLanguage"]).first
         end
 
@@ -49,6 +56,7 @@ module Sinatra
           cron = NcboCron::Models::OntologySubmissionParser.new
           cron.queue_submission(ont_submission, {all: true, params: params})
         else
+          remove_copied_file(copied_file)
           error 400, ont_submission.errors
         end
 
@@ -56,17 +64,25 @@ module Sinatra
       end
 
 
-      ##
-      # Add a file to the submission if a file exists in the params
+      def remove_copied_file(file_path)
+        return if file_path.nil?
+
+        FileUtils.rm_f(file_path)
+        folder = File.dirname(file_path)
+        Dir.rmdir(folder) if Dir.exist?(folder) && Dir.empty?(folder)
+      end
+
+
       def add_file_to_submission(ont, submission)
         filename, tmpfile = file_from_request
         if tmpfile
+          ont.bring(:administeredBy) if ont.bring?(:administeredBy)
+          check_write_access(ont)
           if filename.nil?
             error 400, "Failure to resolve ontology filename from upload file."
           end
           # Copy tmpfile to appropriate location
           ont.bring(:acronym) if ont.bring?(:acronym)
-          # Ensure the ontology acronym is available
           if ont.acronym.nil?
             error 500, "Failure to resolve ontology acronym"
           end

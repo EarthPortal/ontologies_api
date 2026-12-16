@@ -193,6 +193,8 @@ class OntologiesController < ApplicationController
         error 409, error_msg
       end
 
+      add_creator_to_administrators(ont)
+
       # ontology name must be unique
       ont_names = Ontology.where.include(:name).to_a.map {|o| o.name }
       if ont_names.include?(ont.name)
@@ -213,6 +215,18 @@ class OntologiesController < ApplicationController
       end
 
       reply 201, ont
+    end
+
+    def add_creator_to_administrators(ont)
+      return unless LinkedData.settings.enable_security
+
+      user = env["REMOTE_USER"]
+      return if user.nil? || user.admin?
+
+      administrators = Array(ont.administeredBy)
+      return if administrators.any? { |administrator| administrator.id.to_s == user.id.to_s }
+
+      ont.administeredBy = administrators + [user]
     end
 
     namespace "/:acronym/admin" do
