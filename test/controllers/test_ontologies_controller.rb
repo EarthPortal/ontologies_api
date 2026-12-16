@@ -124,12 +124,10 @@ class TestOntologiesController < TestCase
     begin
       LinkedData.settings.enable_security = true
 
-      # A user who is not a portal administrator stays an administrator of the ontology they create
       post "/ontologies?apikey=#{creator.apikey}", @@file_params.merge(acronym: @@acronym)
       assert_equal(201, last_response.status, get_errors(last_response))
       assert_equal %w[creator tim], administrator_usernames(@@acronym)
 
-      # A portal administrator can create an ontology administered by other users only
       post "/ontologies?apikey=#{portal_admin.apikey}", @@file_params.merge(acronym: other_acronym, name: "#{@@name} 2")
       assert_equal(201, last_response.status, get_errors(last_response))
       assert_equal %w[tim], administrator_usernames(other_acronym)
@@ -435,7 +433,6 @@ class TestOntologiesController < TestCase
 
   private
 
-  # The usernames of the administrators of an ontology, sorted
   def administrator_usernames(acronym)
     ont = Ontology.find(acronym).include(:administeredBy).first
     ont.administeredBy.map { |user| user.id.to_s.split('/').last }.sort

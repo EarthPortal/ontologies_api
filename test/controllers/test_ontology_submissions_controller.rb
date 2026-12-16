@@ -309,7 +309,6 @@ class TestOntologySubmissionsController < TestCase
   end
 
   def test_create_new_submission_only_by_ontology_administrators
-    # setup deletes the user tim, the administrator of the test ontology: create it again to use its key
     ont_administrator = self.class._create_user
     blocked_user = User.new(username: 'blocked', email: 'test6@example.org', password: '12345')
     blocked_user.save
@@ -346,7 +345,6 @@ class TestOntologySubmissionsController < TestCase
     blocked_user = User.new(username: 'blocked', email: 'test7@example.org', password: '12345')
     blocked_user.save
 
-    # Another ontology file with the same name as the stored file: its copy would replace the stored file
     other_file = File.join(Dir.mktmpdir, File.basename(stored_file))
     FileUtils.cp(@@test_file.sub('BRO_v3.1.owl', 'BRO_v3.2.owl'), other_file)
     refute_equal stored_content, File.read(other_file)
@@ -377,7 +375,6 @@ class TestOntologySubmissionsController < TestCase
   end
 
   def test_refused_new_submission_leaves_no_file
-    # Required fields missing: the version is refused after the copy of its file
     post "/ontologies/#{@@acronym}/submissions", new_file_params.except(:contact, :description)
     assert_equal(400, last_response.status, get_errors(last_response))
     refute File.exist?(File.join(LinkedData.settings.repository_folder, @@acronym, '1')),
@@ -651,7 +648,6 @@ class TestOntologySubmissionsController < TestCase
     sub.to_hash.keys - %w[@id @type id]
   end
 
-  # The parameters of a new version with a new upload of the test file (an upload is read once)
   def new_file_params
     @@file_params.merge('file' => Rack::Test::UploadedFile.new(@@test_file, ''))
   end

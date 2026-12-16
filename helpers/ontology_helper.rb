@@ -13,8 +13,6 @@ module Sinatra
       def create_submission(ont)
         params = @params
 
-        # Only the administrators of the ontology and the portal administrators can add a version to it.
-        # Checked first, before anything is created or copied: the models do not check the save of a new object.
         ont.bring(:administeredBy) if ont.bring?(:administeredBy)
         check_write_access(ont)
 
@@ -27,9 +25,7 @@ module Sinatra
 
         # Get file info
         filename, tmpfile = add_file_to_submission(ont, ont_submission)
-        # The file copied just now for this new version (nil when no file was sent): removed if the version is refused
         copied_file = tmpfile ? ont_submission.uploadFilePath : nil
-        # if no actual file was uploaded, we remove the file parameters
         if filename.nil? && tmpfile.nil?
           params.delete("uploadFilePath")
           params.delete("diffFilePath")
@@ -67,9 +63,7 @@ module Sinatra
         ont_submission
       end
 
-      ##
-      # Remove the file copied by add_file_to_submission for a new version that is refused, and its folder when it
-      # becomes empty: a refused request leaves nothing on the server
+
       def remove_copied_file(file_path)
         return if file_path.nil?
 
@@ -79,13 +73,9 @@ module Sinatra
       end
 
 
-      ##
-      # Add a file to the submission if a file exists in the params
       def add_file_to_submission(ont, submission)
         filename, tmpfile = file_from_request
         if tmpfile
-          # Only the administrators of the ontology and the portal administrators can send a file for it.
-          # Checked before the copy: the copy replaces the stored file even when the save is refused later.
           ont.bring(:administeredBy) if ont.bring?(:administeredBy)
           check_write_access(ont)
           if filename.nil?
@@ -93,7 +83,6 @@ module Sinatra
           end
           # Copy tmpfile to appropriate location
           ont.bring(:acronym) if ont.bring?(:acronym)
-          # Ensure the ontology acronym is available
           if ont.acronym.nil?
             error 500, "Failure to resolve ontology acronym"
           end
