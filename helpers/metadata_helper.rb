@@ -60,8 +60,10 @@ module Sinatra
             end
           end
 
-          # Get enforcedValues from the metadata
-          attr_settings[:enforcedValues] = klass.attribute_settings(attr)[:enforcedValues]
+          # Get enforcedValues: from the ontology given in enforcedValuesFrom (e.g. MOD) when it is loaded,
+          # else from the scheme file
+          attr_settings[:enforcedValues] = enforced_values_from_ontology(klass.attribute_settings(attr)[:enforcedValuesFrom]) ||
+                                           klass.attribute_settings(attr)[:enforcedValues]
 
           # Get display from the metadata
           if klass.attribute_settings(attr)[:display].nil?
@@ -89,6 +91,36 @@ module Sinatra
           all_attr << attr_settings
         end
         all_attr
+      end
+
+      # Values proposed for an attribute, read from an ontology loaded in the portal: the instances of a class,
+      # as { instance URI => label }. source = enforcedValuesFrom of the scheme file,
+      # e.g. { ontology: "MOD", class: "http://purl.org/dc/terms/LicenseDocument" }.
+      # nil (the list of the scheme file is then used) when there is no source, no ready submission or no instance.
+      def enforced_values_from_ontology(source)
+        return nil if source.nil?
+
+        submission = LinkedData::Models::Ontology.find(source[:ontology].to_s).first&.latest_submission
+        return nil if submission.nil?
+
+        instances = in_portal_language do
+          LinkedData::InstanceLoader.instances_by_class_where_query(submission, class_id: source[:class]).all
+        end
+        return nil if instances.empty?
+
+        instances.to_h { |instance| [instance.id.to_s, Array(instance.label).first] }
+      rescue StandardError
+        nil
+      end
+
+      # Runs the block with the portal language (English) as requested language, whatever the language asked
+      # by the request, then gives back the requested language
+      def in_portal_language
+        requested_lang = RequestStore.store[:requested_lang]
+        RequestStore.store[:requested_lang] = Goo.portal_language
+        yield
+      ensure
+        RequestStore.store[:requested_lang] = requested_lang
       end
     end
   end
