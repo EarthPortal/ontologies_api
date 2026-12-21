@@ -1,7 +1,7 @@
 GIT
   remote: https://github.com/earthportal/ontologies_linked_data.git
-  revision: 8e2811828b32fa00dcf6b01c65088d2148866584
-  branch: development
+  revision: 2827d37ff13ef741172a3df8a1274022db1cc08a
+  branch: feature/enforced-values-from-mod
   specs:
     ontologies_linked_data (0.0.1)
       activesupport
