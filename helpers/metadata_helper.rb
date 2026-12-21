@@ -94,7 +94,7 @@ module Sinatra
       end
 
       # Values proposed for an attribute, read from an ontology loaded in the portal: the instances of a class,
-      # as { instance URI => label }. source = enforcedValuesFrom of the scheme file,
+      # as { instance URI => label } sorted by label. source = enforcedValuesFrom of the scheme file,
       # e.g. { ontology: "MOD", class: "http://purl.org/dc/terms/LicenseDocument" }.
       # nil (the list of the scheme file is then used) when there is no source, no ready submission or no instance.
       def enforced_values_from_ontology(source)
@@ -108,7 +108,8 @@ module Sinatra
         end
         return nil if instances.empty?
 
-        instances.to_h { |instance| [instance.id.to_s, Array(instance.label).first] }
+        values = instances.to_h { |instance| [instance.id.to_s, Array(instance.label).first] }
+        values.sort_by { |id, label| (label || id).to_s.downcase }.to_h
       rescue StandardError
         nil
       end
